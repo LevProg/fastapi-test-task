@@ -1,0 +1,9 @@
+services:
+  api:
+    build: .
+    container_name: directory-api
+    ports:
+      - "8000:8000"
+    environment:
+      API_KEY: dev-static-api-key
+      DATABASE_URL: sqlite:///./app.db
