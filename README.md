@@ -45,7 +45,7 @@
 
 Чтобы выполнять запросы в Swagger:
 1. Нажмите `Authorize`.
-2. Укажите ключ в формате: `X-API-Key: dev-static-api-key`.
+2. В поле `X-API-Key` укажите значение `dev-static-api-key`.
 
 ## Быстрый старт (Docker, рекомендуется)
 
@@ -93,7 +93,7 @@ uvicorn app.main:app --reload
 
 ```env
 API_KEY=dev-static-api-key
-DATABASE_URL=sqlite:///./app.db
+DATABASE_URL=sqlite+aiosqlite:///./app.db
 API_PREFIX=/api/v1
 ```
 

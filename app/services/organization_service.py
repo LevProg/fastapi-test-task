@@ -1,5 +1,6 @@
 from sqlalchemy import Select, select
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.association import organization_activities
 from app.models.building import Building
@@ -35,27 +36,30 @@ def organizations_to_schema(items: list[Organization]) -> list[OrganizationOut]:
     return [to_organization_out(item) for item in items]
 
 
-def get_organization_or_none(db: Session, organization_id: int) -> Organization | None:
+async def get_organization_or_none(db: AsyncSession, organization_id: int) -> Organization | None:
     stmt = base_organization_stmt().where(Organization.id == organization_id)
-    return db.scalars(stmt).unique().one_or_none()
+    result = await db.scalars(stmt)
+    return result.unique().one_or_none()
 
 
-def list_organizations_by_building(db: Session, building_id: int) -> list[Organization]:
+async def list_organizations_by_building(db: AsyncSession, building_id: int) -> list[Organization]:
     stmt = base_organization_stmt().where(Organization.building_id == building_id).order_by(Organization.id)
-    return list(db.scalars(stmt).unique().all())
+    result = await db.scalars(stmt)
+    return list(result.unique().all())
 
 
-def list_organizations_by_name(db: Session, query: str) -> list[Organization]:
+async def list_organizations_by_name(db: AsyncSession, query: str) -> list[Organization]:
     like_pattern = f"%{query}%"
     stmt = (
         base_organization_stmt()
         .where(Organization.name.ilike(like_pattern))
         .order_by(Organization.name.asc())
     )
-    return list(db.scalars(stmt).unique().all())
+    result = await db.scalars(stmt)
+    return list(result.unique().all())
 
 
-def list_organizations_by_activity_ids(db: Session, activity_ids: list[int]) -> list[Organization]:
+async def list_organizations_by_activity_ids(db: AsyncSession, activity_ids: list[int]) -> list[Organization]:
     stmt = (
         base_organization_stmt()
         .join(organization_activities, Organization.id == organization_activities.c.organization_id)
@@ -63,11 +67,15 @@ def list_organizations_by_activity_ids(db: Session, activity_ids: list[int]) -> 
         .order_by(Organization.id.asc())
         .distinct()
     )
-    return list(db.scalars(stmt).unique().all())
+    result = await db.scalars(stmt)
+    return list(result.unique().all())
 
 
-def list_organizations_in_radius(db: Session, lat: float, lon: float, radius_km: float) -> list[Organization]:
-    buildings = list(db.scalars(select(Building)).all())
+async def list_organizations_in_radius(db: AsyncSession, lat: float, lon: float, radius_km: float) -> list[Organization]:
+    result = await db.scalars(select(Building))
+    buildings = list(result.all())
+    # Для тестового задания такая фильтрация в памяти допустима;
+    # в production её стоит перенести на уровень базы данных с геохешированием.
     building_ids = [
         building.id
         for building in buildings
@@ -76,11 +84,12 @@ def list_organizations_in_radius(db: Session, lat: float, lon: float, radius_km:
     if not building_ids:
         return []
     stmt = base_organization_stmt().where(Organization.building_id.in_(building_ids)).order_by(Organization.id)
-    return list(db.scalars(stmt).unique().all())
+    result = await db.scalars(stmt)
+    return list(result.unique().all())
 
 
-def list_organizations_in_rectangle(
-    db: Session,
+async def list_organizations_in_rectangle(
+    db: AsyncSession,
     min_lat: float,
     max_lat: float,
     min_lon: float,
@@ -97,4 +106,5 @@ def list_organizations_in_rectangle(
         )
         .order_by(Organization.id.asc())
     )
-    return list(db.scalars(stmt).unique().all())
+    result = await db.scalars(stmt)
+    return list(result.unique().all())

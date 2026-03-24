@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ApiKeyDep
 from app.db.session import get_db
@@ -14,22 +14,39 @@ from app.services.organization_service import list_organizations_by_activity_ids
 
 router = APIRouter(prefix="/activities", tags=["activities"])
 
+AUTH_ERROR_RESPONSE = {401: {"description": "Missing or invalid X-API-Key header."}}
+ACTIVITY_NOT_FOUND_RESPONSE = {404: {"description": "Activity was not found."}}
 
-@router.get("/", response_model=list[ActivityOut], summary="List all activities")
-def list_activities(
+
+@router.get(
+    "/",
+    response_model=list[ActivityOut],
+    summary="List all activities",
+    description="Returns the flat list of activities with level and parent references.",
+    responses=AUTH_ERROR_RESPONSE,
+)
+async def list_activities(
     _: ApiKeyDep,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> list[ActivityOut]:
-    items = db.scalars(list_activities_stmt()).all()
+    result = await db.scalars(list_activities_stmt())
+    items = result.all()
     return [ActivityOut.model_validate(item, from_attributes=True) for item in items]
 
 
-@router.get("/tree", response_model=list[ActivityTreeOut], summary="Get activity tree")
-def get_activity_tree(
+@router.get(
+    "/tree",
+    response_model=list[ActivityTreeOut],
+    summary="Get activity tree",
+    description="Returns the hierarchical activity tree up to the allowed nesting depth.",
+    responses=AUTH_ERROR_RESPONSE,
+)
+async def get_activity_tree(
     _: ApiKeyDep,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> list[ActivityTreeOut]:
-    items = list(db.scalars(list_activities_stmt()).all())
+    result = await db.scalars(list_activities_stmt())
+    items = list(result.all())
     nodes = {
         activity.id: ActivityTreeOut(
             id=activity.id,
@@ -57,14 +74,22 @@ def get_activity_tree(
     "/{activity_id}/organizations",
     response_model=list[OrganizationOut],
     summary="List organizations by activity",
+    description=(
+        "Returns organizations linked to the selected activity. "
+        "When include_descendants=true, child activities are included as well."
+    ),
+    responses={**AUTH_ERROR_RESPONSE, **ACTIVITY_NOT_FOUND_RESPONSE},
 )
-def list_activity_organizations(
+async def list_activity_organizations(
     _: ApiKeyDep,
     activity_id: int,
-    include_descendants: bool = Query(default=False),
-    db: Session = Depends(get_db),
+    include_descendants: bool = Query(
+        default=False,
+        description="Include organizations from descendant activities.",
+    ),
+    db: AsyncSession = Depends(get_db),
 ) -> list[OrganizationOut]:
-    activity = get_activity_or_none(db, activity_id)
+    activity = await get_activity_or_none(db, activity_id)
     if not activity:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -72,6 +97,6 @@ def list_activity_organizations(
         )
     activity_ids = [activity.id]
     if include_descendants:
-        activity_ids = get_descendant_activity_ids(db, activity)
-    organizations = list_organizations_by_activity_ids(db, activity_ids)
+        activity_ids = await get_descendant_activity_ids(db, activity)
+    organizations = await list_organizations_by_activity_ids(db, activity_ids)
     return organizations_to_schema(organizations)
